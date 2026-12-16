@@ -1,0 +1,606 @@
+{
+  "cells": [
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "view-in-github",
+        "colab_type": "text"
+      },
+      "source": [
+        "<a href=\"https://colab.research.google.com/github/shakirfaheem599-code/Student-Dropout-Prediction-Using-Machine-Learning/blob/main/Student_Dropout_Analysis_Colab_ipynb\" target=\"_parent\"><img src=\"https://colab.research.google.com/assets/colab-badge.svg\" alt=\"Open In Colab\"/></a>"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "6f731d47",
+      "metadata": {
+        "id": "6f731d47"
+      },
+      "source": [
+        "# Student Dropout & Academic Success Prediction Using Machine Learning\n",
+        "\n",
+        "| | |\n",
+        "|---|---|\n",
+        "| **Student** | Faheem Ullah |\n",
+        "| **University** | University of Malakand |\n",
+        "| **Department** | Information Technology |\n",
+        "| **Degree** | BS Information Technology - 5th Semester |\n",
+        "| **Roll Number** | 1935 |\n",
+        "| **Subject** | Machine Learning |\n",
+        "\n",
+        "This notebook walks through the whole project: data inspection, preprocessing, EDA, training five models, evaluation, feature importance, saving the model and making a prediction.\n",
+        "\n",
+        "> **How to run:** put the Kaggle CSV at `data/dataset.csv` (or run the upload cell below in Google Colab), then choose *Kernel -> Restart & Run All*.\n",
+        "> Dataset: https://www.kaggle.com/datasets/adilshamim8/predict-students-dropout-and-academic-success\n",
+        ">\n",
+        "> *This is an academic prediction tool, not a guaranteed prediction of an individual's future.*"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "d8f9e0cb",
+      "metadata": {
+        "id": "d8f9e0cb"
+      },
+      "source": [
+        "## 1. Imports and settings"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "id": "b74bc9b5",
+      "metadata": {
+        "id": "b74bc9b5"
+      },
+      "outputs": [],
+      "source": [
+        "import warnings, joblib, os\n",
+        "warnings.filterwarnings(\"ignore\")\n",
+        "os.environ[\"PYTHONWARNINGS\"] = \"ignore\"\n",
+        "from pathlib import Path\n",
+        "import numpy as np, pandas as pd\n",
+        "import matplotlib.pyplot as plt, seaborn as sns\n",
+        "from sklearn.model_selection import train_test_split, StratifiedKFold, cross_validate\n",
+        "from sklearn.compose import ColumnTransformer\n",
+        "from sklearn.pipeline import Pipeline\n",
+        "from sklearn.impute import SimpleImputer\n",
+        "from sklearn.preprocessing import StandardScaler, OneHotEncoder\n",
+        "from sklearn.linear_model import LogisticRegression\n",
+        "from sklearn.tree import DecisionTreeClassifier\n",
+        "from sklearn.ensemble import RandomForestClassifier\n",
+        "from sklearn.svm import SVC\n",
+        "from sklearn.neighbors import KNeighborsClassifier\n",
+        "from sklearn.metrics import (accuracy_score, precision_score, recall_score, f1_score, make_scorer,\n",
+        "                             classification_report, confusion_matrix, ConfusionMatrixDisplay)\n",
+        "from sklearn.inspection import permutation_importance\n",
+        "\n",
+        "sns.set_theme(style=\"whitegrid\")\n",
+        "RANDOM_STATE = 42\n",
+        "COLORS = {\"Dropout\": \"#C0392B\", \"Enrolled\": \"#E6A23C\", \"Graduate\": \"#2E8B57\"}"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "07fcac58",
+      "metadata": {
+        "id": "07fcac58"
+      },
+      "source": [
+        "## 2. Load the dataset\n",
+        "The cell looks for `data/dataset.csv`. In Google Colab, if the file is missing, it asks you to upload it. **No data is invented.**"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "id": "8e4e96cd",
+      "metadata": {
+        "id": "8e4e96cd"
+      },
+      "outputs": [],
+      "source": [
+        "# Load the Kaggle CSV dataset\n",
+        "from pathlib import Path\n",
+        "\n",
+        "candidates = [Path(\"/content/dataset.csv\"), Path(\"../data/dataset.csv\"),\n",
+        "              Path(\"data/dataset.csv\"), Path(\"dataset.csv\")]\n",
+        "data_path = next((p for p in candidates if p.is_file()), None)\n",
+        "\n",
+        "if data_path is None:\n",
+        "    try:\n",
+        "        from google.colab import files\n",
+        "        print(\"Upload your Kaggle dataset CSV file (usually data.csv or student dropout dataset.csv).\")\n",
+        "        uploaded = files.upload()\n",
+        "        if not uploaded:\n",
+        "            raise RuntimeError(\"No file was uploaded. Upload the dataset CSV and run this cell again.\")\n",
+        "        data_path = Path(next(iter(uploaded.keys())))\n",
+        "    except ImportError:\n",
+        "        raise FileNotFoundError(\n",
+        "            \"Dataset CSV not found. In Google Colab, upload the CSV when prompted. \"\n",
+        "            \"In local Jupyter, place it at data/dataset.csv or dataset.csv.\"\n",
+        "        )\n",
+        "\n",
+        "# The original dataset is commonly semicolon-separated; detect comma/semicolon safely.\n",
+        "with open(data_path, encoding=\"utf-8-sig\", errors=\"replace\") as fh:\n",
+        "    header = fh.readline()\n",
+        "sep = \";\" if header.count(\";\") > header.count(\",\") else \",\"\n",
+        "df = pd.read_csv(data_path, sep=sep, encoding=\"utf-8-sig\")\n",
+        "df.columns = df.columns.astype(str).str.strip()\n",
+        "\n",
+        "if df.empty:\n",
+        "    raise ValueError(\"The uploaded CSV has no data rows. Please check the dataset file.\")\n",
+        "if len(df.columns) < 2:\n",
+        "    raise ValueError(\"Only one column was detected. Check whether the CSV delimiter is comma or semicolon.\")\n",
+        "\n",
+        "print(\"Loaded:\", data_path, \"| separator:\", repr(sep))\n",
+        "print(\"Dataset shape:\", df.shape)\n",
+        "df.head()"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "64260fe0",
+      "metadata": {
+        "id": "64260fe0"
+      },
+      "source": [
+        "## 3. Inspect the dataset"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "id": "40880fdf",
+      "metadata": {
+        "id": "40880fdf"
+      },
+      "outputs": [],
+      "source": [
+        "TARGET = next((c for c in [\"Target\", \"target\", \"Output\", \"Status\"] if c in df.columns), df.columns[-1])\n",
+        "if df[TARGET].isna().all():\n",
+        "    raise ValueError(f\"The selected target column '{TARGET}' contains no usable values.\")\n",
+        "if df[TARGET].nunique(dropna=True) < 2:\n",
+        "    raise ValueError(f\"The target column '{TARGET}' must contain at least two classes.\")\n",
+        "print(\"Target column  :\", TARGET)\n",
+        "print(\"Rows x columns :\", df.shape)\n",
+        "print(\"Missing values :\", int(df.isna().sum().sum()))\n",
+        "print(\"Duplicate rows :\", int(df.duplicated().sum()))\n",
+        "print(\"\\nClass distribution:\")\n",
+        "print(df[TARGET].value_counts().to_frame(\"count\").assign(percent=lambda d: (100*d[\"count\"]/len(df)).round(1)))\n",
+        "df.info()"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "id": "74b8d417",
+      "metadata": {
+        "id": "74b8d417"
+      },
+      "outputs": [],
+      "source": [
+        "df.describe().T"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "b0812a94",
+      "metadata": {
+        "id": "b0812a94"
+      },
+      "source": [
+        "### Important columns\n",
+        "* **Target** - outcome: Dropout, Enrolled or Graduate (what we predict).\n",
+        "* **Demographics** - Gender, Age at enrollment, Marital status, Nationality, International, Displaced.\n",
+        "* **Family background** - Mother's / Father's qualification and occupation (coded).\n",
+        "* **Academic background** - Previous qualification (+ grade), Admission grade, Application mode/order, Course, Daytime/evening attendance.\n",
+        "* **Financial** - Debtor, Tuition fees up to date, Scholarship holder.\n",
+        "* **Academic performance** - *Curricular units 1st / 2nd sem*: credited, enrolled, evaluations, approved, grade, without evaluations.\n",
+        "* **Economy** - Unemployment rate, Inflation rate, GDP at the time of enrollment.\n",
+        "\n",
+        "Several columns (marital status, course, qualifications, occupations ...) are **codes**, not quantities, so they are treated as *categorical*."
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "c2158c35",
+      "metadata": {
+        "id": "c2158c35"
+      },
+      "source": [
+        "## 4. Preprocessing\n",
+        "Duplicates are removed, the target and features are separated, columns are classified, and a `ColumnTransformer` is built. It is placed inside every model pipeline and fitted **only on the training data** (prevents data leakage)."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "id": "e952f6b0",
+      "metadata": {
+        "id": "e952f6b0"
+      },
+      "outputs": [],
+      "source": [
+        "df = df.drop_duplicates().reset_index(drop=True)\n",
+        "df = df.dropna(subset=[TARGET]).reset_index(drop=True)\n",
+        "df[TARGET] = df[TARGET].astype(str).str.strip()\n",
+        "\n",
+        "if df.empty:\n",
+        "    raise ValueError(\"No rows remain after removing records with missing target values.\")\n",
+        "\n",
+        "X = df.drop(columns=[TARGET])\n",
+        "y = df[TARGET]\n",
+        "\n",
+        "NOMINAL = {\"marital status\", \"application mode\", \"course\", \"previous qualification\", \"nacionality\", \"nationality\",\n",
+        "           \"mother's qualification\", \"father's qualification\", \"mother's occupation\", \"father's occupation\"}\n",
+        "categorical_cols = [c for c in X.columns if c.lower() in NOMINAL or not pd.api.types.is_numeric_dtype(X[c])]\n",
+        "numeric_cols = [c for c in X.columns if c not in categorical_cols]\n",
+        "if not numeric_cols and not categorical_cols:\n",
+        "    raise ValueError(\"No input features were found. Check the dataset columns.\")\n",
+        "print(len(numeric_cols), \"numerical and\", len(categorical_cols), \"categorical features\")\n",
+        "print(\"Categorical:\", categorical_cols)\n",
+        "\n",
+        "def make_preprocessor():\n",
+        "    num = Pipeline([(\"imputer\", SimpleImputer(strategy=\"median\")), (\"scaler\", StandardScaler())])\n",
+        "\n",
+        "    # sparse_output is used by newer scikit-learn; sparse supports older versions.\n",
+        "    try:\n",
+        "        encoder = OneHotEncoder(handle_unknown=\"ignore\", sparse_output=False)\n",
+        "    except TypeError:\n",
+        "        encoder = OneHotEncoder(handle_unknown=\"ignore\", sparse=False)\n",
+        "\n",
+        "    cat = Pipeline([(\"imputer\", SimpleImputer(strategy=\"most_frequent\")),\n",
+        "                    (\"onehot\", encoder)])\n",
+        "    return ColumnTransformer([(\"num\", num, numeric_cols), (\"cat\", cat, categorical_cols)])\n",
+        "\n",
+        "X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.20, stratify=y, random_state=RANDOM_STATE)\n",
+        "print(\"Train:\", X_train.shape, \" Test:\", X_test.shape)"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "e173a4a4",
+      "metadata": {
+        "id": "e173a4a4"
+      },
+      "source": [
+        "## 5. Exploratory Data Analysis"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "id": "26309ad0",
+      "metadata": {
+        "id": "26309ad0"
+      },
+      "outputs": [],
+      "source": [
+        "order = [c for c in [\"Dropout\", \"Enrolled\", \"Graduate\"] if c in df[TARGET].unique()]\n",
+        "fig, ax = plt.subplots(figsize=(7, 5))\n",
+        "sns.countplot(data=df, x=TARGET, order=order, hue=TARGET, palette=COLORS, legend=False, ax=ax)\n",
+        "for p in ax.patches:\n",
+        "    ax.annotate(f\"{int(p.get_height())} ({100*p.get_height()/len(df):.1f}%)\", (p.get_x()+p.get_width()/2, p.get_height()), ha=\"center\", va=\"bottom\")\n",
+        "ax.set_title(\"Distribution of Student Outcomes\", fontweight=\"bold\"); ax.set_xlabel(\"Outcome\"); ax.set_ylabel(\"Number of students\")\n",
+        "plt.show()"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "id": "34f37b75",
+      "metadata": {
+        "id": "34f37b75"
+      },
+      "outputs": [],
+      "source": [
+        "def col(*keys):\n",
+        "    return next((c for c in df.columns if all(k in c.lower() for k in keys)), None)\n",
+        "\n",
+        "fig, axes = plt.subplots(1, 3, figsize=(18, 5))\n",
+        "g = col(\"gender\")\n",
+        "if g: sns.countplot(data=df, x=g, hue=TARGET, hue_order=order, palette=COLORS, ax=axes[0]); axes[0].set_title(\"Outcome by Gender (0 = female, 1 = male)\", fontweight=\"bold\")\n",
+        "a = col(\"age\")\n",
+        "if a: sns.histplot(data=df, x=a, hue=TARGET, hue_order=order, palette=COLORS, bins=30, element=\"step\", stat=\"density\", common_norm=False, ax=axes[1]); axes[1].set_title(\"Age at Enrollment\", fontweight=\"bold\")\n",
+        "ad = col(\"admission\", \"grade\")\n",
+        "if ad: sns.boxplot(data=df, x=TARGET, y=ad, order=order, hue=TARGET, palette=COLORS, legend=False, ax=axes[2]); axes[2].set_title(\"Admission Grade by Outcome\", fontweight=\"bold\")\n",
+        "plt.tight_layout(); plt.show()"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "id": "a1506b2e",
+      "metadata": {
+        "id": "a1506b2e"
+      },
+      "outputs": [],
+      "source": [
+        "fig, axes = plt.subplots(1, 2, figsize=(14, 5))\n",
+        "for ax, key, title in zip(axes, [(\"scholarship\",), (\"tuition\",)], [\"Outcome by Scholarship Status (0 = no, 1 = yes)\", \"Outcome by Tuition Fees Up To Date (0 = no, 1 = yes)\"]):\n",
+        "    c = col(*key)\n",
+        "    if c:\n",
+        "        (pd.crosstab(df[c], df[TARGET], normalize=\"index\")[order]*100).plot(kind=\"bar\", stacked=True, ax=ax, color=[COLORS[o] for o in order])\n",
+        "        ax.set_title(title, fontweight=\"bold\"); ax.set_ylabel(\"Share of students (%)\"); ax.tick_params(axis=\"x\", rotation=0)\n",
+        "plt.tight_layout(); plt.show()"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "id": "a005202b",
+      "metadata": {
+        "id": "a005202b"
+      },
+      "outputs": [],
+      "source": [
+        "num = df.drop(columns=[TARGET]).select_dtypes(\"number\").copy()\n",
+        "num[\"Dropout (1 = yes)\"] = (df[TARGET] == \"Dropout\").astype(int)\n",
+        "corr = num.corr()\n",
+        "plt.figure(figsize=(16, 13))\n",
+        "sns.heatmap(corr, cmap=\"coolwarm\", center=0, square=True, cbar_kws={\"label\": \"Pearson correlation\", \"shrink\": .7})\n",
+        "plt.title(\"Correlation Heatmap\", fontweight=\"bold\", fontsize=15); plt.xticks(fontsize=7); plt.yticks(fontsize=7); plt.show()\n",
+        "\n",
+        "print(\"Features most correlated with Dropout (association, not causation):\")\n",
+        "corr[\"Dropout (1 = yes)\"].drop(\"Dropout (1 = yes)\").sort_values(key=abs, ascending=False).head(10)"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "4e4aa391",
+      "metadata": {
+        "id": "4e4aa391"
+      },
+      "source": [
+        "## 6. Train and compare five models\n",
+        "Each model is a pipeline `preprocessing -> classifier`. We use 5-fold stratified cross-validation on the **training** data to choose the model:\n",
+        "\n",
+        "`selection score = 0.6 x macro-F1 + 0.4 x Dropout recall`\n",
+        "\n",
+        "so the choice is **not based on accuracy alone** and rewards finding students who may drop out."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "id": "88019597",
+      "metadata": {
+        "id": "88019597"
+      },
+      "outputs": [],
+      "source": [
+        "models = {\n",
+        "    \"Logistic Regression\": LogisticRegression(max_iter=2000, class_weight=\"balanced\", random_state=RANDOM_STATE),\n",
+        "    \"Decision Tree\": DecisionTreeClassifier(max_depth=8, min_samples_leaf=5, class_weight=\"balanced\", random_state=RANDOM_STATE),\n",
+        "    \"Random Forest\": RandomForestClassifier(n_estimators=300, class_weight=\"balanced\", n_jobs=-1, random_state=RANDOM_STATE),\n",
+        "    \"Support Vector Machine\": SVC(kernel=\"rbf\", probability=True, class_weight=\"balanced\", random_state=RANDOM_STATE),\n",
+        "    \"K-Nearest Neighbors\": KNeighborsClassifier(n_neighbors=7),\n",
+        "}\n",
+        "cv = StratifiedKFold(5, shuffle=True, random_state=RANDOM_STATE)\n",
+        "scoring = {\"f1_macro\": \"f1_macro\",\n",
+        "           \"dropout_recall\": make_scorer(recall_score, labels=[\"Dropout\"], average=\"macro\", zero_division=0)}\n",
+        "\n",
+        "rows, fitted, preds = [], {}, {}\n",
+        "for name, est in models.items():\n",
+        "    pipe = Pipeline([(\"preprocessor\", make_preprocessor()), (\"model\", est)])\n",
+        "    cvr = cross_validate(pipe, X_train, y_train, cv=cv, scoring=scoring, n_jobs=1)\n",
+        "    pipe.fit(X_train, y_train)\n",
+        "    p = pipe.predict(X_test)\n",
+        "    fitted[name], preds[name] = pipe, p\n",
+        "    rows.append({\"Model\": name,\n",
+        "                 \"Accuracy\": accuracy_score(y_test, p),\n",
+        "                 \"Precision (macro)\": precision_score(y_test, p, average=\"macro\", zero_division=0),\n",
+        "                 \"Recall (macro)\": recall_score(y_test, p, average=\"macro\", zero_division=0),\n",
+        "                 \"F1 (macro)\": f1_score(y_test, p, average=\"macro\", zero_division=0),\n",
+        "                 \"Dropout Precision\": precision_score(y_test, p, labels=[\"Dropout\"], average=\"macro\", zero_division=0),\n",
+        "                 \"Dropout Recall\": recall_score(y_test, p, labels=[\"Dropout\"], average=\"macro\", zero_division=0),\n",
+        "                 \"CV F1 (macro)\": cvr[\"test_f1_macro\"].mean(),\n",
+        "                 \"CV Dropout Recall\": cvr[\"test_dropout_recall\"].mean()})\n",
+        "    print(\"done:\", name)\n",
+        "\n",
+        "comparison = pd.DataFrame(rows)\n",
+        "comparison[\"Selection Score\"] = 0.6*comparison[\"CV F1 (macro)\"] + 0.4*comparison[\"CV Dropout Recall\"]\n",
+        "comparison = comparison.sort_values(\"Selection Score\", ascending=False).reset_index(drop=True)\n",
+        "best_name = comparison.loc[0, \"Model\"]\n",
+        "print(\"\\nBest model:\", best_name)\n",
+        "comparison.round(3)"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "d5364e46",
+      "metadata": {
+        "id": "d5364e46"
+      },
+      "source": [
+        "## 7. Evaluation"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "id": "102ff708",
+      "metadata": {
+        "id": "102ff708"
+      },
+      "outputs": [],
+      "source": [
+        "metrics = [\"Accuracy\", \"Precision (macro)\", \"Recall (macro)\", \"F1 (macro)\", \"Dropout Recall\"]\n",
+        "fig, ax = plt.subplots(figsize=(13, 6))\n",
+        "sns.barplot(data=comparison.melt(\"Model\", metrics, \"Metric\", \"Score\"), x=\"Model\", y=\"Score\", hue=\"Metric\", palette=\"viridis\", ax=ax)\n",
+        "ax.set_ylim(0, 1.05); ax.set_title(\"Model Comparison on the Test Set\", fontweight=\"bold\"); ax.tick_params(axis=\"x\", rotation=15)\n",
+        "ax.legend(loc=\"upper left\", bbox_to_anchor=(1.01, 1)); plt.tight_layout(); plt.show()"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "id": "8ef43372",
+      "metadata": {
+        "id": "8ef43372"
+      },
+      "outputs": [],
+      "source": [
+        "classes = sorted(y_test.unique())\n",
+        "fig, axes = plt.subplots(2, 3, figsize=(16, 9)); axes = axes.ravel()\n",
+        "for ax, name in zip(axes, models):\n",
+        "    ConfusionMatrixDisplay(confusion_matrix(y_test, preds[name], labels=classes), display_labels=classes).plot(ax=ax, cmap=\"Blues\", colorbar=False)\n",
+        "    ax.set_title(name, fontweight=\"bold\")\n",
+        "axes[-1].axis(\"off\"); plt.suptitle(\"Confusion Matrices (test set)\", fontsize=15, fontweight=\"bold\"); plt.tight_layout(); plt.show()\n",
+        "\n",
+        "for name in models:\n",
+        "    print(\"=\" * 60, \"\\n\", name, \"\\n\", \"=\" * 60)\n",
+        "    print(classification_report(y_test, preds[name], zero_division=0))"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "a490c378",
+      "metadata": {
+        "id": "a490c378"
+      },
+      "source": [
+        "### Reading the results in simple language\n",
+        "* **Accuracy** - share of all students predicted correctly.\n",
+        "* **Precision (Dropout)** - when the model says \"dropout\", how often is it right?\n",
+        "* **Recall (Dropout)** - of all students who really dropped out, how many did the model find? *This matters most here*, because a missed dropout is a student who did not receive help.\n",
+        "* **F1-score** - a single number balancing precision and recall.\n",
+        "\n",
+        "Write your own conclusions here after looking at the table above (which model is best, how good is Dropout recall, which class is hardest - usually *Enrolled*)."
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "d2e2899c",
+      "metadata": {
+        "id": "d2e2899c"
+      },
+      "source": [
+        "## 8. Feature importance"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "id": "0b247984",
+      "metadata": {
+        "id": "0b247984"
+      },
+      "outputs": [],
+      "source": [
+        "best_model = fitted[best_name]\n",
+        "\n",
+        "rf = fitted[\"Random Forest\"]\n",
+        "names = rf.named_steps[\"preprocessor\"].get_feature_names_out()\n",
+        "imp = pd.Series(rf.named_steps[\"model\"].feature_importances_, index=names)\n",
+        "agg = {}\n",
+        "for n, v in imp.items():\n",
+        "    base = n.split(\"__\", 1)[1]\n",
+        "    for c in categorical_cols:\n",
+        "        if base.startswith(c + \"_\"): base = c; break\n",
+        "    agg[base] = agg.get(base, 0) + v\n",
+        "rf_imp = pd.Series(agg).sort_values(ascending=False)\n",
+        "\n",
+        "perm = permutation_importance(best_model, X_test, y_test, scoring=\"f1_macro\", n_repeats=10, random_state=RANDOM_STATE, n_jobs=1)\n",
+        "perm_imp = pd.Series(perm.importances_mean, index=X_test.columns).sort_values(ascending=False)\n",
+        "\n",
+        "fig, axes = plt.subplots(1, 2, figsize=(16, 7))\n",
+        "rf_imp.head(15)[::-1].plot(kind=\"barh\", ax=axes[0], color=\"#2E6F9E\"); axes[0].set_title(\"Random Forest importance\", fontweight=\"bold\"); axes[0].set_xlabel(\"Importance\")\n",
+        "perm_imp.head(15)[::-1].plot(kind=\"barh\", ax=axes[1], color=\"#E07B39\"); axes[1].set_title(f\"Permutation importance ({best_name})\", fontweight=\"bold\"); axes[1].set_xlabel(\"Drop in macro-F1 when shuffled\")\n",
+        "plt.suptitle(\"Features associated with the predictions (association, not causation)\", fontsize=14, fontweight=\"bold\"); plt.tight_layout(); plt.show()"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "5f53efd3",
+      "metadata": {
+        "id": "5f53efd3"
+      },
+      "source": [
+        "> These features are *associated* with the model's predictions. The analysis does **not** show that they *cause* a student to drop out."
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "bc849703",
+      "metadata": {
+        "id": "bc849703"
+      },
+      "source": [
+        "## 9. Save the best model\n",
+        "The saved file contains the full pipeline (preprocessing + classifier)."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "id": "be7c2a43",
+      "metadata": {
+        "id": "be7c2a43"
+      },
+      "outputs": [],
+      "source": [
+        "os.makedirs(\"models\", exist_ok=True)\n",
+        "joblib.dump(best_model, \"models/best_model.joblib\")\n",
+        "comparison.round(4).to_csv(\"models/model_comparison.csv\", index=False)\n",
+        "print(\"Saved models/best_model.joblib and models/model_comparison.csv\")"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "78899871",
+      "metadata": {
+        "id": "78899871"
+      },
+      "source": [
+        "## 10. Example prediction\n",
+        "We take a **real student row from the test set** (nothing is made up) and let the saved model predict it."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "id": "c0e0723c",
+      "metadata": {
+        "id": "c0e0723c"
+      },
+      "outputs": [],
+      "source": [
+        "loaded = joblib.load(\"models/best_model.joblib\")\n",
+        "student = X_test.iloc[[0]]\n",
+        "print(\"Actual outcome   :\", y_test.iloc[0])\n",
+        "print(\"Predicted outcome:\", loaded.predict(student)[0])\n",
+        "if hasattr(loaded, \"predict_proba\"):\n",
+        "    print(pd.Series(loaded.predict_proba(student)[0], index=loaded.classes_).map(\"{:.1%}\".format).to_string())"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "id": "f8697c10",
+      "metadata": {
+        "id": "f8697c10"
+      },
+      "source": [
+        "## 11. Conclusion\n",
+        "Summarise here (using your own results): the best model, its Dropout recall, the most associated features, limitations (the dataset comes from one institution; semester-performance features are only available after enrollment; correlation is not causation) and ideas for future work (hyper-parameter tuning, class-imbalance techniques, more data)."
+      ]
+    }
+  ],
+  "metadata": {
+    "kernelspec": {
+      "display_name": "Python 3",
+      "language": "python",
+      "name": "python3"
+    },
+    "language_info": {
+      "name": "python"
+    },
+    "colab": {
+      "provenance": [],
+      "include_colab_link": true
+    }
+  },
+  "nbformat": 4,
+  "nbformat_minor": 5
+}
